@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  backend:
+    name: 後端測試（單元 + Testcontainers 整合）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 設定 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # GitHub-hosted ubuntu runner 已內建 Docker，Testcontainers 可直接啟動 MySQL
+      - name: mvn verify（含整合測試與覆蓋率）
+        working-directory: backend
+        run: mvn -B verify
+
+      - name: 上傳覆蓋率報告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jacoco
+          path: backend/target/site/jacoco
+
+  frontend:
+    name: 前端測試（Vitest）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 設定 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安裝相依
+        working-directory: frontend
+        run: npm install
+
+      - name: 執行單元測試
+        working-directory: frontend
+        run: npm run test
+
+      - name: 驗證可正常建置
+        working-directory: frontend
+        run: npm run build

@@ -1,0 +1,79 @@
+# ============================================================
+# 玉山銀行 員工座位系統 - 三層式架構
+#   db       : 資料庫 (MySQL 5.7)
+#   backend  : Application Server (Spring Boot)
+#   frontend : Web Server (Nginx 提供 Vue 靜態檔並反向代理 API)
+# 啟動：docker compose up --build
+# ============================================================
+
+services:
+  db:
+    image: mysql:5.7
+    # mysql:5.7 官方映像僅有 amd64；在 Apple Silicon (arm64) 上以 amd64 模擬執行，
+    # 避免 "no matching manifest for linux/arm64/v8" 的拉取失敗。
+    platform: linux/amd64
+    container_name: esun-seating-db
+    environment:
+      MYSQL_ROOT_PASSWORD: root_pass
+      MYSQL_DATABASE: seating
+      MYSQL_USER: seating_app
+      MYSQL_PASSWORD: seating_pass
+      TZ: Asia/Taipei
+    # 全庫統一 utf8mb4 / utf8mb4_general_ci。
+    # MySQL 5.7 的 utf8mb4 預設 collation 即為 general_ci，故「連線 collation_connection」、
+    # 「JSON 函式回傳值」與「資料表欄位」三者一致，不會發生 collation 混用（ERROR 1267）。
+    #
+    # character-set-client-handshake=FALSE：5.7 的 client/connection 預設仍是 latin1，
+    # 若不強制，容器初始化匯入 03_DML.sql（UTF-8 中文）時會被當 latin1 解讀而雙重編碼成亂碼。
+    # 此旗標令「所有連線」（含初始化匯入與後端 app）一律改用 server 的 utf8mb4，根除亂碼。
+    command: >-
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_general_ci
+      --character-set-client-handshake=FALSE
+    ports:
+      # 主機 3307 -> 容器 3306（避免與本機原生 MySQL/MariaDB 的 3306 衝突）
+      - "3307:3306"
+    volumes:
+      # 容器首次啟動時，會依檔名順序執行 DB 資料夾內的 .sql（DDL → SP → DML）
+      - ./DB:/docker-entrypoint-initdb.d:ro
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot_pass"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: esun-seating-backend
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: seating
+      DB_USER: seating_app
+      DB_PASSWORD: seating_pass
+      TZ: Asia/Taipei
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      # 以 bash /dev/tcp 檢查服務埠是否就緒（基底映像已含 bash，無需額外套件）
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    build: ./frontend
+    container_name: esun-seating-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8088:80"
+
+volumes:
+  db_data:

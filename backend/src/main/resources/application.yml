@@ -1,0 +1,46 @@
+server:
+  port: 8080
+  # 限制請求標頭 / 本文大小，降低異常巨量 payload 造成的風險
+  max-http-request-header-size: 16KB
+  tomcat:
+    max-swallow-size: 2MB
+    max-http-form-post-size: 2MB
+  error:
+    # 不向前端洩漏堆疊訊息與底層例外（由 GlobalExceptionHandler 統一回應）
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  application:
+    name: esun-seating-system
+  datasource:
+    # noAccessToProcedureBodies=true：應用帳號 seating_app 僅有 seating.* 權限，無法讀取
+    #   MySQL 5.7 存放 SP 參數 metadata 的 mysql.proc 系統表；此旗標令驅動跳過 metadata 探測，
+    #   改用呼叫端顯式宣告的參數（DAO 已採 withoutProcedureColumnMetaDataAccess + declareParameters）。
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:seating}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Taipei&allowMultiQueries=false&useSSL=false&allowPublicKeyRetrieval=true&noAccessToProcedureBodies=true
+    username: ${DB_USER:seating_app}
+    password: ${DB_PASSWORD:seating_pass}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 30000
+  # 限制 JSON 請求本文大小
+  servlet:
+    multipart:
+      max-request-size: 2MB
+      max-file-size: 2MB
+
+# 維運：僅對外暴露健康檢查端點，供容器 healthcheck 使用
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    com.esun.seating: INFO
